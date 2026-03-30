@@ -235,9 +235,12 @@ func parseToolCallSegment(segment, triggerSignal string) (*models.ToolCall, bool
 
 	args = sanitizeJSONArgs(args)
 
+	var finalArgs string
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, []byte(args)); err != nil {
-		return nil, false
+		finalArgs = args
+	} else {
+		finalArgs = compact.String()
 	}
 
 	return &models.ToolCall{
@@ -245,7 +248,7 @@ func parseToolCallSegment(segment, triggerSignal string) (*models.ToolCall, bool
 		Type: "function",
 		Function: models.FunctionCall{
 			Name:      name,
-			Arguments: compact.String(),
+			Arguments: finalArgs,
 		},
 	}, true
 }
