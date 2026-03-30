@@ -392,7 +392,10 @@ func (s *CursorService) consumeSSE(ctx context.Context, resp *http.Response, out
 			if eventData.Delta == "" {
 				continue
 			}
-			for _, event := range parser.Feed(eventData.Delta) {
+			logrus.Debugf("[SSE] Delta chunk: %q", eventData.Delta)
+			events := parser.Feed(eventData.Delta)
+			for _, event := range events {
+				logrus.Debugf("[SSE] Parser event: kind=%v, tool_call=%v", event.Kind, event.ToolCall != nil)
 				select {
 				case output <- event:
 				case <-ctx.Done():

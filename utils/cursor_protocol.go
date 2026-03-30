@@ -174,31 +174,35 @@ func (p *CursorProtocolParser) tryParseToolCall(final bool) (models.AssistantEve
 		return models.AssistantEvent{}, false
 	}
 
-	endIdx := strings.Index(p.pending, invokeEndTag)
-	if endIdx < 0 {
-		if final {
+	searchStart := 0
+	for {
+		idx := strings.Index(p.pending[searchStart:], invokeEndTag)
+		if idx < 0 {
+			if final {
+				return models.AssistantEvent{
+					Kind: models.AssistantEventText,
+					Text: p.pending,
+				}, true
+			}
+			return models.AssistantEvent{}, false
+		}
+
+		endIdx := searchStart + idx
+		segment := p.pending[:endIdx+len(invokeEndTag)]
+		call, ok := parseToolCallSegment(segment, p.config.TriggerSignal)
+
+		if ok {
+			p.pending = p.pending[endIdx+len(invokeEndTag):]
 			return models.AssistantEvent{
-				Kind: models.AssistantEventText,
-				Text: p.pending,
+				Kind:     models.AssistantEventToolCall,
+				ToolCall: call,
 			}, true
 		}
-		return models.AssistantEvent{}, false
-	}
 
-	segment := p.pending[:endIdx+len(invokeEndTag)]
-	call, ok := parseToolCallSegment(segment, p.config.TriggerSignal)
-	p.pending = p.pending[endIdx+len(invokeEndTag):]
-	if !ok {
-		return models.AssistantEvent{
-			Kind: models.AssistantEventText,
-			Text: segment,
-		}, true
+		// If not OK, it means this </invoke> might be inside the JSON.
+		// Continue searching from the next character.
+		searchStart = endIdx + 1
 	}
-
-	return models.AssistantEvent{
-		Kind:     models.AssistantEventToolCall,
-		ToolCall: call,
-	}, true
 }
 
 func parseToolCallSegment(segment, triggerSignal string) (*models.ToolCall, bool) {
@@ -223,14 +227,25 @@ func parseToolCallSegment(segment, triggerSignal string) (*models.ToolCall, bool
 
 	args := strings.TrimSpace(body[openEnd+1 : len(body)-len(invokeEndTag)])
 	
+	// Basic validation: if we have a { but it's not closed by a }, it's definitely incomplete
 	if startIdx := strings.Index(args, "{"); startIdx >= 0 {
-		if endIdx := strings.LastIndex(args, "}"); endIdx >= startIdx {
-			args = args[startIdx : endIdx+1]
+		endIdx := strings.LastIndex(args, "}")
+		if endIdx < startIdx {
+			return nil, false
 		}
+		args = args[startIdx : endIdx+1]
+	} else if args != "" && args != "{}" {
+		// If it's not a JSON object and not empty, it's likely not valid for our uses
+		return nil, false
 	}
 	
 	if args == "" {
 		args = "{}"
+	}
+
+	// Double check if the JSON is balanced regarding quotes
+	if !isQuoteBalanced(args) {
+		return nil, false
 	}
 
 	args = sanitizeJSONArgs(args)
@@ -238,6 +253,8 @@ func parseToolCallSegment(segment, triggerSignal string) (*models.ToolCall, bool
 	var finalArgs string
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, []byte(args)); err != nil {
+		// Even if compaction fails, if we're here it's likely the best segment we'll find.
+		// We'll let the downstream agent handle the mess.
 		finalArgs = args
 	} else {
 		finalArgs = compact.String()
@@ -251,6 +268,25 @@ func parseToolCallSegment(segment, triggerSignal string) (*models.ToolCall, bool
 			Arguments: finalArgs,
 		},
 	}, true
+}
+
+func isQuoteBalanced(s string) bool {
+	count := 0
+	escaped := false
+	for _, r := range s {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if r == '\\' {
+			escaped = true
+			continue
+		}
+		if r == '"' {
+			count++
+		}
+	}
+	return count%2 == 0
 }
 
 func extractInvokeName(openTag string) string {
