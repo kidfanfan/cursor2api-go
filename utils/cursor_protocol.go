@@ -226,6 +226,8 @@ func parseToolCallSegment(segment, triggerSignal string) (*models.ToolCall, bool
 		args = "{}"
 	}
 
+	args = sanitizeJSONArgs(args)
+
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, []byte(args)); err != nil {
 		return nil, false
@@ -276,4 +278,47 @@ func max(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func sanitizeJSONArgs(input string) string {
+	var out strings.Builder
+	out.Grow(len(input) + 32)
+	inString := false
+	escapeNext := false
+
+	for _, r := range input {
+		if escapeNext {
+			out.WriteRune(r)
+			escapeNext = false
+			continue
+		}
+
+		if r == '\\' {
+			escapeNext = true
+			out.WriteRune(r)
+			continue
+		}
+
+		if r == '"' {
+			inString = !inString
+			out.WriteRune(r)
+			continue
+		}
+
+		if inString {
+			switch r {
+			case '\n':
+				out.WriteString(`\n`)
+			case '\r':
+				out.WriteString(`\r`)
+			case '\t':
+				out.WriteString(`\t`)
+			default:
+				out.WriteRune(r)
+			}
+		} else {
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
 }

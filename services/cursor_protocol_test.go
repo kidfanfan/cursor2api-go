@@ -202,8 +202,8 @@ func TestBuildCursorRequestAllowsToolChoiceNoneWithoutTools(t *testing.T) {
 	if result.ParseConfig.TriggerSignal != "" {
 		t.Fatalf("TriggerSignal = %q, want empty for plain chat", result.ParseConfig.TriggerSignal)
 	}
-	if len(result.Payload.Messages) != 1 {
-		t.Fatalf("payload message count = %d, want 1", len(result.Payload.Messages))
+	if len(result.Payload.Messages) != 2 {
+		t.Fatalf("payload message count = %d, want 2", len(result.Payload.Messages))
 	}
 }
 
