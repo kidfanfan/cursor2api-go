@@ -222,6 +222,13 @@ func parseToolCallSegment(segment, triggerSignal string) (*models.ToolCall, bool
 	}
 
 	args := strings.TrimSpace(body[openEnd+1 : len(body)-len(invokeEndTag)])
+	
+	if startIdx := strings.Index(args, "{"); startIdx >= 0 {
+		if endIdx := strings.LastIndex(args, "}"); endIdx >= startIdx {
+			args = args[startIdx : endIdx+1]
+		}
+	}
+	
 	if args == "" {
 		args = "{}"
 	}
