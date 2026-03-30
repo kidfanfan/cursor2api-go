@@ -65,3 +65,6 @@ yarn-error.log*
 
 # Docker
 .dockerignore
+
+# Session files
+session-file/
