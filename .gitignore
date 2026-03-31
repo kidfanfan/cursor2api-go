@@ -68,3 +68,4 @@ yarn-error.log*
 
 # Session files
 session-file/
+log/

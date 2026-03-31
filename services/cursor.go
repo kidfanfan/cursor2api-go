@@ -331,6 +331,12 @@ func (s *CursorService) consumeSSE(ctx context.Context, resp *http.Response, out
 
 	flushParser := func() {
 		for _, event := range parser.Finish() {
+			if event.Kind == models.AssistantEventToolCall && event.ToolCall != nil {
+				logrus.Infof("[SSE] Flush ToolCall: name=%s args_len=%d", event.ToolCall.Function.Name, len(event.ToolCall.Function.Arguments))
+			}
+			if event.Kind == models.AssistantEventText && (strings.Contains(event.Text, "<invoke") || strings.Contains(event.Text, "<<CALL_")) {
+				logrus.Warnf("[SSE] Flush LEAKED tool call in text (len=%d): %s", len(event.Text), truncate(event.Text, 300))
+			}
 			select {
 			case output <- event:
 			case <-ctx.Done():
@@ -392,9 +398,21 @@ func (s *CursorService) consumeSSE(ctx context.Context, resp *http.Response, out
 			if eventData.Delta == "" {
 				continue
 			}
-			logrus.Debugf("[SSE] Delta chunk: %q", eventData.Delta)
+			logrus.Debugf("[SSE] Delta len=%d: %q", len(eventData.Delta), truncate(eventData.Delta, 200))
 			events := parser.Feed(eventData.Delta)
 			for _, event := range events {
+				switch event.Kind {
+				case models.AssistantEventToolCall:
+					if event.ToolCall != nil {
+						logrus.Infof("[SSE] ToolCall PARSED: name=%s args_len=%d args_preview=%s",
+							event.ToolCall.Function.Name, len(event.ToolCall.Function.Arguments),
+							truncate(event.ToolCall.Function.Arguments, 150))
+					}
+				case models.AssistantEventText:
+					if strings.Contains(event.Text, "<invoke") || strings.Contains(event.Text, "<<CALL_") {
+						logrus.Warnf("[SSE] LEAKED tool call in text (len=%d): %s", len(event.Text), truncate(event.Text, 300))
+					}
+				}
 				logrus.Debugf("[SSE] Parser event: kind=%v, tool_call=%v", event.Kind, event.ToolCall != nil)
 				select {
 				case output <- event:
@@ -419,6 +437,13 @@ func (s *CursorService) consumeSSE(ctx context.Context, resp *http.Response, out
 	}
 
 	flushParser()
+}
+
+func truncate(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
 }
 
 func (s *CursorService) fetchXIsHuman(ctx context.Context) (string, error) {

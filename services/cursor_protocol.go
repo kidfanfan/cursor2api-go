@@ -250,6 +250,7 @@ func buildProtocolPrompt(tools []models.Tool, toolChoice toolChoiceSpec, thinkin
 		builder.WriteString("When you need a tool, output exactly in this format with no markdown fences:\n")
 		builder.WriteString(triggerSignal)
 		builder.WriteString("\n<invoke name=\"tool_name\">{\"arg\":\"value\"}</invoke>\n")
+		builder.WriteString("CRITICAL: The arguments MUST be valid JSON. Escape all special characters inside string values: use \\\" for double quotes, \\n for newlines, \\\\ for backslashes. Do NOT output raw newlines or unescaped quotes inside JSON strings.\n")
 		builder.WriteString("Available tools:\n")
 		builder.WriteString(renderFunctionList(tools))
 
